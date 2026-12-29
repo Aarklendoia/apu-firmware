@@ -5,6 +5,8 @@
 #   apu-fw build [VERSION]  build the given version (default: the latest)
 #   apu-fw auto             check + build if new + notify (for a timer)
 #   apu-fw latest           print only the latest version (for CI)
+#   apu-fw moved VER FILE.. compare the commit in .sources files with the one 3mdeb's tag
+#                           points at now (exit code 10 if the tag has moved)
 #   apu-fw verify ROM VER   compare a ROM with the official 3mdeb build of version VER
 #
 # Configuration: /etc/apu-fw.conf, ~/.config/apu-fw.conf or environment variables.
@@ -65,6 +67,32 @@ list_versions() {
 }
 
 latest_version() { list_versions | tail -1; }
+
+# Commit that the tag (or release branch) of a version points at now, on 3mdeb's side.
+remote_commit() {
+  local ver=$1 repo=$PQ_REPO ref=refs/tags/$1
+  if [[ $VARIANT == uefi ]]; then repo=$CB_DASHARO ref=refs/tags/pcengines_apu2_v$ver
+  elif [[ $ver == *-unreleased ]]; then ref=refs/heads/rel_${ver%-unreleased}; fi
+  # an annotated tag has a second line, ^{}, with the commit: it comes last
+  git ls-remote "$repo" "$ref" "$ref^{}" | awk '{ c = $1 } END { print c }'
+}
+
+# 3mdeb sometimes moves a published tag (26.09.00.01 on 9 November 2026): the version is the
+# same, the firmware is not. Prints one line per .sources file built from another commit.
+check_moved() {
+  local ver=$1 now built f moved=0; shift
+  now=$(remote_commit "$ver")
+  [[ -n $now ]] || die "$VARIANT $ver: tag not found on 3mdeb's side"
+  for f in "$@"; do
+    built=$(sed -nE 's/^(dasharo-pq|Dasharo coreboot) .*\(([0-9a-f]{40})\)$/\2/p' "$f")
+    [[ -n $built ]] || die "$f: no Dasharo commit found"
+    [[ $built == "$now" ]] && continue
+    echo "${f##*/}: built from $built, 3mdeb's $ver is now $now"
+    moved=1
+  done
+  [[ $moved == 0 ]] || return 10
+}
+
 last_built()     { cat "$STATE/last-$VARIANT-$BOARD" 2>/dev/null || true; }
 
 # ---------------------------------------------------------------- build
@@ -303,6 +331,11 @@ case $cmd in
     ;;
   latest)
     latest_version
+    ;;
+  moved)
+    [[ $# -ge 2 ]] || die "usage: apu-fw moved VERSION FILE.sources..."
+    need git
+    check_moved "$@"
     ;;
   verify)
     [[ -f ${1:-} && -n ${2:-} ]] || die "usage: apu-fw verify ROM VERSION"

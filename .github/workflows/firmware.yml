@@ -3,6 +3,7 @@ name: Firmware
 # Checks every week whether 3mdeb has published a new Dasharo version for PC Engines, for
 # each variant (SeaBIOS and UEFI by default, repository variable APU_VARIANTS).
 # If no release with that name exists here, builds the ROMs and publishes a release.
+# If it exists but 3mdeb has moved the tag since, only warns: rebuild with the force input.
 
 on:
   schedule:
@@ -99,7 +100,27 @@ jobs:
             if [ "$PUBLISH" = false ]; then
               echo "::notice::test build of $tag, nothing will be published"
             elif gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && [ "$FORCE" != true ]; then
-              echo "::notice::$tag already released, nothing to do"
+              src=$(mktemp -d); rc=0
+              moved=$(gh release download "$tag" --pattern '*.sources' --dir "$src" --repo "$GITHUB_REPOSITORY" \
+                && VARIANT=$variant scripts/apu-fw moved "$ver" "$src"/*.sources) || rc=$?
+              case $rc in
+                0) echo "::notice::$tag already released, nothing to do" ;;
+                10)
+                  while read -r line; do
+                    echo "::warning title=$tag tag moved by 3mdeb::$line"
+                  done <<<"$moved"
+                  {
+                    echo "### $tag: tag moved by 3mdeb"
+                    echo
+                    echo '```'
+                    echo "$moved"
+                    echo '```'
+                    echo
+                    echo "The release was not changed. To rebuild it, run this workflow with variant" \
+                      "\`$variant\`, version \`$ver\` and *force*."
+                  } >> "$GITHUB_STEP_SUMMARY" ;;
+                *) echo "::warning title=$tag::already released, but could not check whether its tag has moved" ;;
+              esac
               continue
             else
               echo "::notice::building $tag"
