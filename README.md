@@ -36,6 +36,10 @@ they are newer than the latest release: `seabios-v26.09.00.01-rc4`, `uefi-v0.9.1
 release is always built as well, so an rc of the next version does not hide it. Set the repository
 variable `APU_RC` to `0` to build releases only (manual runs: `rc` input).
 
+3mdeb sometimes moves a tag it has already published. When the tag of a released version no longer
+points at the commit in the release's `.sources` file, the run shows a warning and leaves the
+release as it is. To rebuild it, run the workflow with the `version` and `force` inputs.
+
 The ROMs are GPL binaries. Each release includes a `.sources` file listing the exact public commits
 used: coreboot, Dasharo patch queue, submodules and toolchain image.
 
